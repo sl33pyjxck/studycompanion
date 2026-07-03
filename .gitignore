@@ -1,0 +1,28 @@
+# Virtual Environment
+venv/
+.venv/
+env/
+ENV/
+
+# Python Cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Environment Configurations & API Secrets
+.env
+.env.*
+groqq.env
+!*.example
+
+# Application Uploads and Indexes
+uploads/
+vectorstore/
+
+# IDEs & System files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
