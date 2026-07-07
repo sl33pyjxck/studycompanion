@@ -31,11 +31,15 @@ study-companion/
 │
 ├── app.py
 ├── requirements.txt
-├── groqq.env
 ├── .env.example
+├── .gitignore
+├── Dockerfile
+├── docker-compose.yml
 ├── README.md
 ├── uploads/
 ├── vectorstore/
+├── .streamlit/
+│   └── config.toml
 │
 ├── rag/
 │   ├── ingest.py
@@ -51,8 +55,20 @@ study-companion/
 │   ├── chunker.py
 │   └── helpers.py
 │
-└── frontend/
-    └── ui.py
+├── admin/
+│   ├── __init__.py
+│   └── admin_ui.py
+├── auth/
+│   ├── __init__.py
+│   ├── database.py
+│   ├── hash.py
+│   └── auth_ui.py
+├── config/
+│   ├── __init__.py
+│   └── settings.py
+├── frontend/
+│   └── ui.py
+├── database/
 ```
 
 ## Setup & Installation
@@ -65,7 +81,7 @@ study-companion/
    ```
 
 3. **Configure API Keys**:
-   Create a file named `groqq.env` in the root directory (same folder as `app.py`) and add your Groq API key:
+   Create a file named `.env` in the root directory (same folder as `app.py`) and add your Groq API key:
    ```env
    GROQ_API_KEY=your_groq_api_key_here
    ```
@@ -74,6 +90,15 @@ study-companion/
    ```bash
    streamlit run app.py
    ```
+
+### Docker Deployment
+
+```bash
+# Build and run with Docker Compose
+docker compose up -d
+```
+
+The app will be available at `http://localhost:8501`.
 
 ## Future Improvements
 

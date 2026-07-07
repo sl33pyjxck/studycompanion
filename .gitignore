@@ -21,6 +21,10 @@ groqq.env
 uploads/
 vectorstore/
 
+# Application Database
+database/
+*.db
+
 # IDEs & System files
 .vscode/
 .idea/

@@ -18,27 +18,27 @@ from utils.pdf_loader import extract_text_from_pdf
 from utils.image_loader import extract_text_from_image
 from utils.validators import validate_extracted_text
 from rag.ingest import ingest_document_text, save_vector_store
+from config.settings import get_api_key, has_system_api_key, sanitize_html
 from rag.generator import (
-    get_groq_api_key,
     generate_flashcards,
     generate_mcqs,
     generate_short_answers,
     generate_summary
 )
+from auth.database import init_db
+from auth.auth_ui import render_login_page
+from admin.admin_ui import render_admin_dashboard
 
 # Project paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
 ensure_directory_exists(UPLOADS_DIR)
 
-# Force load key from groqq.env
-load_dotenv(os.path.join(BASE_DIR, "groqq.env"))
+# Load environment variables from .env file (if present)
+load_dotenv()
 
 # Inject premium design CSS and floating educational animations
 inject_ui_elements()
-
-# Render Landing Header
-render_header()
 
 # Initialize session states
 if "session_id" not in st.session_state:
@@ -51,22 +51,76 @@ if "extracted_text" not in st.session_state:
     st.session_state["extracted_text"] = ""
 if "generation_results" not in st.session_state:
     st.session_state["generation_results"] = {}
+if "authenticated" not in st.session_state:
+    st.session_state["authenticated"] = False
+if "user" not in st.session_state:
+    st.session_state["user"] = None
+if "admin_mode" not in st.session_state:
+    st.session_state["admin_mode"] = False
+if "user_api_key" not in st.session_state:
+    st.session_state["user_api_key"] = None
+if "api_key_valid" not in st.session_state:
+    st.session_state["api_key_valid"] = False
 
-# Check for API Key presence
-api_key_valid = True
-try:
-    get_groq_api_key()
-except Exception as e:
-    api_key_valid = False
-    st.error(
-        f"⚠️ **Configuration Error**: {str(e)}\n\n"
-        "Please ensure there is a `groqq.env` file in the root directory containing your API key, like so:\n"
-        "```\nGROQ_API_KEY=gsk_...\n```",
-        icon="🚨"
-    )
+# Initialize authentication database
+init_db()
+
+# Authentication gate
+if not st.session_state["authenticated"]:
+    render_login_page()
+    st.stop()
+
+# Render Landing Header (only for authenticated users)
+render_header()
+
+# API key check: system key > user-provided key
+if not has_system_api_key() and not st.session_state["user_api_key"]:
+    st.markdown("---")
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        st.markdown(
+            "<div class='study-card'><h3 style='margin-top:0;'>🔑 Enter Your Groq API Key</h3>"
+            "<p style='color: #94a3b8;'>No API key is configured on this server. "
+            "Enter your own Groq API key to use the app. "
+            "Get one free at <code>console.groq.com/keys</code>.</p>",
+            unsafe_allow_html=True
+        )
+        with st.form("user_api_key_form"):
+            user_key = st.text_input(
+                "Groq API Key",
+                type="password",
+                placeholder="gsk_..."
+            )
+            if st.form_submit_button("Set API Key", width='stretch'):
+                if user_key and user_key.startswith("gsk_"):
+                    st.session_state["user_api_key"] = user_key
+                    st.session_state["api_key_valid"] = True
+                    st.rerun()
+                else:
+                    st.error("Invalid API key format. It should start with 'gsk_'.")
+        st.markdown("</div>", unsafe_allow_html=True)
+    st.stop()
+
+if has_system_api_key():
+    st.session_state["api_key_valid"] = True
 
 # Sidebar configurations
 with st.sidebar:
+    user = st.session_state["user"]
+    st.markdown(f"**👤 {user['username']}** &nbsp;&nbsp; [`{user['email']}`]")
+    if user.get("is_admin"):
+        if st.button("🛠️ Admin Dashboard", width='stretch', key="admin_btn"):
+            st.session_state["admin_mode"] = True
+            st.rerun()
+    if st.button("📚 Study Companion", width='stretch', key="home_btn"):
+        st.session_state["admin_mode"] = False
+        st.rerun()
+    if st.button("🚪 Logout", key="logout_btn"):
+        for key in ["authenticated", "user", "session_id", "vector_store", "uploaded_files_log", "extracted_text", "generation_results", "admin_mode", "active_tab", "user_api_key", "api_key_valid"]:
+            if key in st.session_state:
+                del st.session_state[key]
+        st.rerun()
+    st.markdown("---")
     st.markdown("### ⚙️ Study Settings")
     difficulty = st.selectbox(
         "Select Difficulty Level",
@@ -94,6 +148,11 @@ with st.sidebar:
             st.success("Ingestion pipeline successfully reset!")
             st.rerun()
 
+# Admin Dashboard mode
+if st.session_state["admin_mode"]:
+    render_admin_dashboard()
+    st.stop()
+
 # Document Upload Section
 if st.session_state["vector_store"] is None:
     st.markdown(
@@ -114,8 +173,8 @@ if st.session_state["vector_store"] is None:
         accept_multiple_files=True
     )
     
-    if uploaded_files and api_key_valid:
-        if st.button("Process & Generate Study Space", use_container_width=True):
+    if uploaded_files and st.session_state["api_key_valid"]:
+        if st.button("Process & Generate Study Space", width='stretch'):
             accumulated_text = ""
             errors = []
             
@@ -195,7 +254,7 @@ else:
             """,
             unsafe_allow_html=True
         )
-        if st.button("Generate Flashcards", key="btn_flash", use_container_width=True):
+        if st.button("Generate Flashcards", key="btn_flash", width='stretch'):
             st.session_state["active_tab"] = "Flashcards"
             
     with col2:
@@ -209,7 +268,7 @@ else:
             """,
             unsafe_allow_html=True
         )
-        if st.button("Generate MCQs", key="btn_mcq", use_container_width=True):
+        if st.button("Generate MCQs", key="btn_mcq", width='stretch'):
             st.session_state["active_tab"] = "MCQs"
             
     with col3:
@@ -223,7 +282,7 @@ else:
             """,
             unsafe_allow_html=True
         )
-        if st.button("Generate Short Qs", key="btn_short", use_container_width=True):
+        if st.button("Generate Short Qs", key="btn_short", width='stretch'):
             st.session_state["active_tab"] = "Short Answers"
             
     with col4:
@@ -237,7 +296,7 @@ else:
             """,
             unsafe_allow_html=True
         )
-        if st.button("Generate Summary", key="btn_summary", use_container_width=True):
+        if st.button("Generate Summary", key="btn_summary", width='stretch'):
             st.session_state["active_tab"] = "Summary"
 
     # Display active generation workspace
@@ -254,7 +313,7 @@ else:
             if cache_key not in st.session_state["generation_results"]:
                 with st.spinner("Generating flashcards..."):
                     try:
-                        results = generate_flashcards(vector_store, difficulty)
+                        results = generate_flashcards(vector_store, difficulty, api_key=st.session_state.get("user_api_key"))
                         st.session_state["generation_results"][cache_key] = results
                     except Exception as e:
                         st.error(f"Error during flashcard generation: {str(e)}")
@@ -270,7 +329,7 @@ else:
             if cache_key not in st.session_state["generation_results"]:
                 with st.spinner("Generating MCQs..."):
                     try:
-                        results = generate_mcqs(vector_store, difficulty)
+                        results = generate_mcqs(vector_store, difficulty, api_key=st.session_state.get("user_api_key"))
                         st.session_state["generation_results"][cache_key] = results
                     except Exception as e:
                         st.error(f"Error during MCQ generation: {str(e)}")
@@ -301,7 +360,7 @@ else:
             if cache_key not in st.session_state["generation_results"]:
                 with st.spinner("Generating short answer questions..."):
                     try:
-                        results = generate_short_answers(vector_store, difficulty)
+                        results = generate_short_answers(vector_store, difficulty, api_key=st.session_state.get("user_api_key"))
                         st.session_state["generation_results"][cache_key] = results
                     except Exception as e:
                         st.error(f"Error during short answer generation: {str(e)}")
@@ -320,7 +379,7 @@ else:
             if cache_key not in st.session_state["generation_results"]:
                 with st.spinner("Summarizing notes..."):
                     try:
-                        results = generate_summary(vector_store, difficulty)
+                        results = generate_summary(vector_store, difficulty, api_key=st.session_state.get("user_api_key"))
                         st.session_state["generation_results"][cache_key] = results
                     except Exception as e:
                         st.error(f"Error during summary generation: {str(e)}")
@@ -328,6 +387,6 @@ else:
             if cache_key in st.session_state["generation_results"]:
                 summary_text = st.session_state["generation_results"][cache_key]
                 st.markdown(
-                    f"<div class='study-card'>{summary_text}</div>",
+                    f"<div class='study-card'>{sanitize_html(summary_text)}</div>",
                     unsafe_allow_html=True
                 )
